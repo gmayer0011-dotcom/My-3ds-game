@@ -34,7 +34,7 @@ static void drawQR(const char* url) {
                 for (int dx = 0; dx < scale; dx++) {
                     int sx = top + y * scale + dy;
                     int sy = left + x * scale + dx;
-                    int pos = (sx * h + (h - 1 - sy)) * 3;
+                    int pos = (sy * 240 + (239 - sx)) * 3;
                     fb[pos] = 0;
                     fb[pos + 1] = 0;
                     fb[pos + 2] = 0;
