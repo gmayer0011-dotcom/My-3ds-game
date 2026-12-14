@@ -8,9 +8,41 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include "qrcode.h"
 
 #define SOC_ALIGN 0x1000
 #define SOC_BUFFERSIZE 0x100000
+
+static void drawQR(const char* url) {
+    QRCode qr;
+    uint8_t data[qrcode_getBufferSize(3)];
+    qrcode_initText(&qr, data, 3, ECC_LOW, url);
+
+    u16 w, h;
+    u8* fb = gfxGetFramebuffer(GFX_BOTTOM, GFX_LEFT, &w, &h);
+    memset(fb, 255, w * h * 3);
+
+    int scale = 6;
+    int size = qr.size * scale;
+    int left = (h - size) / 2;
+    int top = (w - size) / 2;
+
+    for (int y = 0; y < qr.size; y++) {
+        for (int x = 0; x < qr.size; x++) {
+            if (!qrcode_getModule(&qr, x, y)) continue;
+            for (int dy = 0; dy < scale; dy++) {
+                for (int dx = 0; dx < scale; dx++) {
+                    int sx = top + y * scale + dy;
+                    int sy = left + x * scale + dx;
+                    int pos = (sx * h + (h - 1 - sy)) * 3;
+                    fb[pos] = 0;
+                    fb[pos + 1] = 0;
+                    fb[pos + 2] = 0;
+                }
+            }
+        }
+    }
+}
 
 int main(int argc, char* argv[]) {
     gfxInitDefault();
@@ -21,23 +53,21 @@ int main(int argc, char* argv[]) {
     printf("socInit: %d\n", rc);
 
     int srv = socket(AF_INET, SOCK_STREAM, 0);
-    printf("socket: %d\n", srv);
-
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
     addr.sin_port = htons(8080);
     addr.sin_addr.s_addr = htonl(INADDR_ANY);
-
-    int b = bind(srv, (struct sockaddr*)&addr, sizeof(addr));
-    printf("bind: %d\n", b);
-    int l = listen(srv, 5);
-    printf("listen: %d\n", l);
+    bind(srv, (struct sockaddr*)&addr, sizeof(addr));
+    listen(srv, 5);
     fcntl(srv, F_SETFL, fcntl(srv, F_GETFL, 0) | O_NONBLOCK);
 
     struct in_addr me;
     me.s_addr = gethostid();
-    printf("\nOpen on your tablet:\nhttp://%s:8080\n\n", inet_ntoa(me));
+    char url[64];
+    snprintf(url, sizeof(url), "http://%s:8080", inet_ntoa(me));
+    printf("\nOpen on your tablet:\n%s\n\n", url);
+    printf("Or scan the QR code on the\nbottom screen.\n\n");
     printf("Press START to exit.\n");
 
     const char* body = "<html><body><h1>Hello from my 3DS!</h1></body></html>";
@@ -47,7 +77,6 @@ int main(int argc, char* argv[]) {
         "Content-Length: %d\r\nConnection: close\r\n\r\n%s",
         (int)strlen(body), body);
 
-    int hits = 0;
     while (aptMainLoop()) {
         hidScanInput();
         if (hidKeysDown() & KEY_START) break;
@@ -58,10 +87,9 @@ int main(int argc, char* argv[]) {
             recv(c, buf, sizeof(buf), 0);
             send(c, page, strlen(page), 0);
             close(c);
-            hits++;
-            printf("Requests served: %d\n", hits);
         }
 
+        drawQR(url);
         gfxFlushBuffers();
         gfxSwapBuffers();
         gspWaitForVBlank();
